@@ -7,6 +7,7 @@ import { Chessboard } from 'react-chessboard';
 import { useNavigate } from 'react-router-dom';
 import socket from '../utils/socket';
 import { useSelector } from 'react-redux';
+import Chat from './Chat';
 
 const Game = () => {
   const navigate = useNavigate();
@@ -25,8 +26,10 @@ const Game = () => {
   const [isStarted, setIsStarted] = useState(false);
   const [playerColor, setPlayerColor] = useState('');
   const [showInvalid, setShowInvalid] = useState(false);
+  const [startChat, setStartChat] = useState(false);
 
   console.log('player color: ', playerColor);
+  console.log('roomid', roomId);
 
   useEffect(() => {
     socket.connect();
@@ -56,6 +59,10 @@ const Game = () => {
       navigate('/'); // if using react-router
     });
 
+    socket.on('receiveStartChat', () => {
+      setStartChat(true);
+    });
+
     return () => {
       socket.disconnect();
       socket.off('startGame');
@@ -68,6 +75,11 @@ const Game = () => {
     // console.log('Leaving game, disconnecting socket', socket.id);
     socket.disconnect();
     navigate('/');
+  };
+
+  const handleStartButton = () => {
+    setStartChat(true);
+    socket.emit('startChat', { roomId });
   };
 
   // get the move options for a square to show valid moves
@@ -270,6 +282,21 @@ const Game = () => {
           <div className="w-100 flex justify-center mt-6">
             <Chessboard options={chessboardOptions} />
           </div>
+          <div>
+            {!startChat ? (
+              <button
+                onClick={handleStartButton}
+                className="btn btn-primary mt-6"
+              >
+                Start Chat
+              </button>
+            ) : (
+              <div className="w-100">
+                <Chat playerColor={playerColor} roomId={roomId} />
+              </div>
+            )}
+          </div>
+
           <button onClick={handleBack} className="btn btn-error mt-6">
             Leave Game
           </button>

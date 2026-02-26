@@ -76,9 +76,18 @@ io.on('connection', (socket) => {
     handleJoinGame(socket);
   });
 
+  socket.on('startChat', ({ roomId }) => {
+    io.to(roomId).emit('receiveStartChat');
+  });
+
   socket.on('makeMove', ({ roomId, move }) => {
     console.log('makeMove event received:', { roomId, move });
     socket.to(roomId).emit('opponentMove', { move });
+  });
+
+  socket.on('sendMessage', ({ user, text, roomId }) => {
+    console.log('send message event triggered', { roomId, text });
+    io.to(roomId).emit('receiveMessage', { user, text });
   });
 
   socket.on('disconnect', () => {
