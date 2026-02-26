@@ -1,14 +1,20 @@
 import { useState } from 'react';
-import { Chessboard } from 'react-chessboard';
+import { useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
+import { gameMode } from '../utils/gameSlice';
 
 const Home = () => {
-  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const dispatch = useDispatch();
 
-  const handlePlay = () => {
-    setLoading(true);
-    navigate('/game');
+  const handlePlay = (mode) => {
+    if (mode === 'friend') {
+      dispatch(gameMode('friend'));
+      navigate('/game');
+    } else {
+      dispatch(gameMode('computer'));
+      navigate('/gamecomputer');
+    }
   };
   return (
     <div className="min-h-screen bg-base-200 flex items-center justify-center">
@@ -27,11 +33,16 @@ const Home = () => {
 
           <div className="card-actions mt-2">
             <button
-              onClick={handlePlay}
+              onClick={() => handlePlay('friend')}
               className="btn btn-primary w-40"
-              disabled={loading}
             >
-              {loading ? 'Connecting...' : 'Play'}
+              Play with Friend
+            </button>
+            <button
+              onClick={() => handlePlay('computer')}
+              className="btn btn-primary w-40"
+            >
+              Play with Computer
             </button>
           </div>
         </div>

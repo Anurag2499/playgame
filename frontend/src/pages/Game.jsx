@@ -6,35 +6,48 @@ import { Chess } from 'chess.js';
 import { Chessboard } from 'react-chessboard';
 import { useNavigate } from 'react-router-dom';
 import socket from '../utils/socket';
+import { useSelector } from 'react-redux';
 
 const Game = () => {
   const navigate = useNavigate();
+  const gameMode = useSelector((state) => state.game);
+  console.log('Current game mode from Redux:', gameMode);
 
-  const gameRef = useRef(new Chess());
-  console.log('Initial FEN:', gameRef);
-  const [fen, setFen] = useState(gameRef.current.fen());
+  const chessGameRef = useRef(new Chess());
+  const chessGame = chessGameRef.current;
+  const [chessPosition, setChessPosition] = useState(chessGame.fen());
+  const [moveFrom, setMoveFrom] = useState('');
+  const [optionSquares, setOptionSquares] = useState({});
+  const [player, setPlayer] = useState('white');
+
   const [status, setStatus] = useState('Waiting for opponent...');
   const [roomId, setRoomId] = useState(null);
   const [isStarted, setIsStarted] = useState(false);
+  const [playerColor, setPlayerColor] = useState('');
+  const [showInvalid, setShowInvalid] = useState(false);
 
-  console.log(gameRef.current.fen());
+  console.log('player color: ', playerColor);
 
   useEffect(() => {
     socket.connect();
     socket.emit('joinGame');
     socket.on('waiting', () => {
       setStatus('Waiting for opponent...');
+      setPlayerColor('white');
     });
 
     socket.on('startGame', ({ roomId }) => {
       setStatus('Game Started!');
       setRoomId(roomId);
       setIsStarted(true);
+      setPlayerColor((prev) => (prev === '' ? 'black' : 'white'));
     });
 
-    socket.on('opponentMove', (move) => {
-      gameRef.current.move(move);
-      setFen(gameRef.current.fen());
+    socket.on('opponentMove', ({ move }) => {
+      console.log('move ', move);
+      chessGame.move(move);
+      setChessPosition(chessGame.fen()); // update the chessboard position
+      setPlayer((prev) => (prev === 'white' ? 'black' : 'white')); // update the player turn based on the move received from the opponent
     });
 
     socket.on('opponentLeft', () => {
@@ -50,53 +63,213 @@ const Game = () => {
     };
   }, []);
 
-  const onDrop = (sourceSquare, targetSquare) => {
-    console.log('DROP TRIGGERED');
-    console.log(sourceSquare, targetSquare);
-    const move = gameRef.current.move({
-      from: sourceSquare,
-      to: targetSquare,
-      promotion: 'q',
-    });
-    console.log('Move made:', move);
-    if (!move) return false;
-
-    // Update your board instantly
-    setFen(gameRef.current.fen());
-
-    // Send move to backend
-    socket.emit('makeMove', {
-      roomId,
-      move,
-    });
-
-    return true;
-  };
-
   const handleBack = () => {
     // socket.emit('leaveGame');
-    console.log('Leaving game, disconnecting socket', socket.id);
+    // console.log('Leaving game, disconnecting socket', socket.id);
     socket.disconnect();
     navigate('/');
   };
 
+  // get the move options for a square to show valid moves
+  const getMoveOptions = ({ square }) => {
+    // console.log('Getting move options for square:', square);
+    // get the moves for the square
+    const moves = chessGame.moves({
+      square,
+      verbose: true,
+    });
+
+    // if no moves, clear the option squares
+    if (moves.length === 0) {
+      setOptionSquares({});
+      return false;
+    }
+
+    // create a new object to store the option squares
+    const newSquares = {};
+
+    // loop through the moves and set the option squares
+    for (const move of moves) {
+      newSquares[move.to] = {
+        background:
+          chessGame.get(move.to) &&
+          chessGame.get(move.to)?.color !== chessGame.get(square)?.color
+            ? 'radial-gradient(circle, rgba(0,0,0,.1) 85%, transparent 85%)' // larger circle for capturing
+            : 'radial-gradient(circle, rgba(0,0,0,.1) 25%, transparent 25%)',
+        // smaller circle for moving
+        borderRadius: '50%',
+      };
+    }
+
+    // set the square clicked to move from to yellow
+    newSquares[square] = {
+      background: 'rgba(255, 255, 0, 0.4)',
+    };
+
+    // set the option squares
+    setOptionSquares(newSquares);
+
+    // return true to indicate that there are move options
+    return true;
+  };
+
+  const onSquareClick = ({ square, piece }) => {
+    // console.log('Square clicked:', square, 'Piece on square:', piece);
+    //piece clicked to move
+    if (
+      (playerColor === 'white' && chessGame._turn === 'b') ||
+      (playerColor === 'black' && chessGame._turn === 'w')
+    )
+      return;
+    if (!moveFrom && piece) {
+      // get the move options for the square
+      const hasMoveOptions = getMoveOptions({ square });
+      // if move options, set the moveFrom to the square
+      if (hasMoveOptions) {
+        setMoveFrom(square);
+      }
+      // return early
+      return;
+    }
+
+    //square clicked to move to, check if valid move
+    const moves = chessGame.moves({
+      square: moveFrom,
+      verbose: true,
+    });
+    const foundMove = moves.find((m) => m.from === moveFrom && m.to === square);
+
+    // not a valid move
+    if (!foundMove) {
+      // check if clicked on new piece
+      const hasMoveOptions = getMoveOptions({ square });
+
+      // if new piece, setMoveFrom, otherwise clear moveFrom
+      setMoveFrom(hasMoveOptions ? square : '');
+
+      // return early
+      return;
+    }
+    //is normal move
+    try {
+      chessGame.move({
+        from: moveFrom,
+        to: square,
+        promotion: 'q',
+      });
+    } catch {
+      // if invalid, setMoveFrom and getMoveOptions
+      console.log('invalid move');
+      const hasMoveOptions = getMoveOptions({ square });
+
+      // if new piece, setMoveFrom, otherwise clear moveFrom
+      if (hasMoveOptions) {
+        setMoveFrom(square);
+      }
+
+      // return early
+      return;
+    }
+
+    // update the position state
+    setChessPosition(chessGame.fen());
+    setPlayer((prev) => (prev === 'white' ? 'black' : 'white')); // switch player turn
+    socket.emit('makeMove', {
+      roomId,
+      move: {
+        from: moveFrom,
+        to: square,
+        promotion: 'q',
+      },
+      player,
+    });
+    console.log('chessgame--', chessGame._turn);
+
+    // clear moveFrom and optionSquares
+    setMoveFrom('');
+    setOptionSquares({});
+  };
+
+  const onPieceDrop = ({ sourceSquare, targetSquare }) => {
+    if (!targetSquare) return false;
+    try {
+      // console.log('Attempting move from', sourceSquare, 'to', targetSquare);
+      // console.log('Move ---', chessGame.move());
+      chessGame.move({
+        from: sourceSquare,
+        to: targetSquare,
+        promotion: 'q',
+      });
+
+      setChessPosition(chessGame.fen()); // update the chessboard position
+      setPlayer((prev) => (prev === 'white' ? 'black' : 'white')); // switch player turn
+      console.log('chessgame--', chessGame._turn);
+      // Send move to backend
+      socket.emit('makeMove', {
+        roomId,
+        move: {
+          from: sourceSquare,
+          to: targetSquare,
+          promotion: 'q',
+        },
+        player,
+      });
+
+      // clear moveFrom and optionSquares
+      setMoveFrom('');
+      setOptionSquares({});
+      return true;
+    } catch {
+      console.log('Invalid move');
+
+      setShowInvalid(true);
+      setTimeout(() => setShowInvalid(false), 1000);
+
+      return false;
+    }
+  };
+
+  // allow white to only drag white pieces
+  function canDragPieceWhite({ piece }) {
+    return piece.pieceType[0] === 'w';
+  }
+
+  // allow black to only drag black pieces
+  function canDragPieceBlack({ piece }) {
+    return piece.pieceType[0] === 'b';
+  }
+
+  // set the chessboard options
+  const chessboardOptions = {
+    canDragPiece:
+      playerColor === 'white' ? canDragPieceWhite : canDragPieceBlack,
+    canClickPiece:
+      playerColor === 'white' ? canDragPieceWhite : canDragPieceBlack,
+    onPieceDrop,
+    onSquareClick,
+    position: chessPosition,
+    squareStyles: optionSquares,
+    id: 'click-or-drag-to-move',
+  };
+
   return (
     <div className="min-h-screen bg-base-300 flex items-center justify-center">
-      {isStarted ? (
+      {isStarted == true ? (
         <div className="text-center">
+          {showInvalid && (
+            <div className="toast toast-top toast-center z-50">
+              <div className="alert alert-error">
+                <span>Invalid Move!</span>
+              </div>
+            </div>
+          )}
           <h1 className="text-3xl font-bold text-success">{status}</h1>
-          <div className="w-100">
-            <Chessboard position={fen} onPieceDrop={onDrop} />
+          <h1 className="text-3xl font-bold text-emerald-200 mt-2">
+            This is {player}'s turn
+          </h1>
+          <div className="w-100 flex justify-center mt-6">
+            <Chessboard options={chessboardOptions} />
           </div>
-          {/* <div className="w-100 mt-6">
-            <Chessboard
-              position={fen}
-              onPieceDrop={(source, target) => {
-                console.log('DROP TEST');
-                return true;
-              }}
-            />
-          </div> */}
           <button onClick={handleBack} className="btn btn-error mt-6">
             Leave Game
           </button>

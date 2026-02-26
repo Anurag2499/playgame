@@ -38,7 +38,9 @@ const handleJoinGame = (socket) => {
     console.log('Rooms:', rooms);
 
     // Notify both players
-    io.to(roomId).emit('startGame', { roomId });
+    io.to(roomId).emit('startGame', {
+      roomId,
+    });
 
     // Clear waiting player
     waitingPlayer = null;
@@ -46,7 +48,7 @@ const handleJoinGame = (socket) => {
     console.log('Room created:', roomId);
   } else {
     waitingPlayer = socket;
-    // socket.emit('waiting');
+    socket.emit('waiting');
     console.log('Waiting for opponent:');
   }
 };
@@ -76,7 +78,7 @@ io.on('connection', (socket) => {
 
   socket.on('makeMove', ({ roomId, move }) => {
     console.log('makeMove event received:', { roomId, move });
-    socket.to(roomId).emit('opponentMove', move);
+    socket.to(roomId).emit('opponentMove', { move });
   });
 
   socket.on('disconnect', () => {
