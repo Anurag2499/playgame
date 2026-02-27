@@ -27,9 +27,39 @@ const Game = () => {
   const [playerColor, setPlayerColor] = useState('');
   const [showInvalid, setShowInvalid] = useState(false);
   const [startChat, setStartChat] = useState(false);
+  const [gameOver, setGameOver] = useState(false);
+  const [result, setResult] = useState('');
+  const [showCheck, setShowCheck] = useState(false);
 
   console.log('player color: ', playerColor);
   console.log('roomid', roomId);
+
+  const checkGameStatus = () => {
+    if (chessGame.isCheck() && !chessGame.isCheckmate()) {
+      setShowCheck(true);
+      setTimeout(() => setShowCheck(false), 2000);
+    }
+    if (chessGame.isCheckmate()) {
+      setGameOver(true);
+      setResult(
+        chessGame.turn() === 'w'
+          ? 'Black wins by Checkmate!'
+          : 'White wins by Checkmate!',
+      );
+    } else if (chessGame.isDraw()) {
+      setGameOver(true);
+      setResult('Game Draw!');
+    } else if (chessGame.isStalemate()) {
+      setGameOver(true);
+      setResult('Stalemate!');
+    } else if (chessGame.isThreefoldRepetition()) {
+      setGameOver(true);
+      setResult('Draw by Threefold Repetition!');
+    } else if (chessGame.isInsufficientMaterial()) {
+      setGameOver(true);
+      setResult('Draw by Insufficient Material!');
+    }
+  };
 
   useEffect(() => {
     socket.connect();
@@ -50,6 +80,7 @@ const Game = () => {
       console.log('move ', move);
       chessGame.move(move);
       setChessPosition(chessGame.fen()); // update the chessboard position
+      checkGameStatus();
       setPlayer((prev) => (prev === 'white' ? 'black' : 'white')); // update the player turn based on the move received from the opponent
     });
 
@@ -196,6 +227,7 @@ const Game = () => {
       player,
     });
     console.log('chessgame--', chessGame._turn);
+    checkGameStatus();
 
     // clear moveFrom and optionSquares
     setMoveFrom('');
@@ -226,7 +258,7 @@ const Game = () => {
         },
         player,
       });
-
+      checkGameStatus();
       // clear moveFrom and optionSquares
       setMoveFrom('');
       setOptionSquares({});
@@ -253,10 +285,16 @@ const Game = () => {
 
   // set the chessboard options
   const chessboardOptions = {
-    canDragPiece:
-      playerColor === 'white' ? canDragPieceWhite : canDragPieceBlack,
-    canClickPiece:
-      playerColor === 'white' ? canDragPieceWhite : canDragPieceBlack,
+    canDragPiece: gameOver
+      ? () => false
+      : playerColor === 'white'
+        ? canDragPieceWhite
+        : canDragPieceBlack,
+    canClickPiece: gameOver
+      ? () => false
+      : playerColor === 'white'
+        ? canDragPieceWhite
+        : canDragPieceBlack,
     onPieceDrop,
     onSquareClick,
     position: chessPosition,
@@ -266,7 +304,23 @@ const Game = () => {
 
   return (
     <div className="min-h-screen bg-base-300 flex items-center justify-center">
-      {isStarted == true ? (
+      {gameOver ? (
+        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50">
+          <div className="bg-white p-8 rounded-xl text-center shadow-xl w-96">
+            <h2 className="text-2xl font-bold text-red-600 mb-4">Game Over</h2>
+            <p className="text-lg mb-6 text-red-600 ">{result}</p>
+            <button
+              onClick={() => window.location.reload()}
+              className="btn btn-primary mr-2"
+            >
+              Play Again
+            </button>
+            <button onClick={handleBack} className="btn btn-error">
+              Exit
+            </button>
+          </div>
+        </div>
+      ) : isStarted == true ? (
         <div className="text-center">
           {showInvalid && (
             <div className="toast toast-top toast-center z-50">
@@ -275,9 +329,16 @@ const Game = () => {
               </div>
             </div>
           )}
+          {showCheck && (
+            <div className="toast toast-top toast-center z-50">
+              <div className="alert alert-warning">
+                <span>Check!</span>
+              </div>
+            </div>
+          )}
           <h1 className="text-3xl font-bold text-success">{status}</h1>
           <h1 className="text-3xl font-bold text-emerald-200 mt-2">
-            This is {player}'s turn
+            {player}'s turn, you are {playerColor}
           </h1>
           <div className="w-100 flex justify-center mt-6">
             <Chessboard options={chessboardOptions} />
